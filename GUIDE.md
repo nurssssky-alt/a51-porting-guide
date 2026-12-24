@@ -29,8 +29,9 @@
 - [Приложение F. От сборочных артефактов к проверяемому релизу](#приложение-f-от-сборочных-артефактов-к-проверяемому-релизу)
 - [Приложение G. Лаборатория форматов и обратной упаковки](#приложение-g-лаборатория-форматов-и-обратной-упаковки)
 - [Приложение H. Разбор исследованного порта: от X к Y](#приложение-h-разбор-исследованного-порта-от-x-к-y)
+- [Приложение I. Практический маршрут новичка для A51](#приложение-i-практический-маршрут-новичка-для-a51)
 
-Рекомендуемый порядок нового проекта: A → B → G (если используется TAR/LP или нужна лаборатория форматов) → C → E → F → D. Основные главы 1–13 дают карту процесса; приложения раскрывают самостоятельные процедуры, разбор типичных ошибок и критерии приёмки. Не продолжайте работу со следующим слоем, пока не установлен статус предыдущего.
+Начинающему читателю удобно сначала пройти приложение I. Рекомендуемый порядок нового проекта: A → B → G (если используется TAR/LP или нужна лаборатория форматов) → C → E → F → D. Основные главы 1–13 дают карту процесса; приложения раскрывают самостоятельные процедуры, разбор типичных ошибок и критерии приёмки. Не продолжайте работу со следующим слоем, пока не установлен статус предыдущего.
 
 ## 1. Что такое порт и как выбрать стратегию
 
@@ -2500,6 +2501,8 @@ file work/target-super/parts/system.img
 lab=$(mktemp -d)
 mkdir "$lab/tree" "$lab/extract" "$lab/unpacked"
 printf 'android porting laboratory\n' > "$lab/tree/note.txt"
+tar -C "$lab/tree" -cf "$lab/demo.tar" note.txt
+lz4 -q "$lab/demo.tar" "$lab/demo.tar.lz4"
 ```
 
 Проверьте, что `mke2fs`, `e2fsck`, `mkfs.erofs`, `fsck.erofs`, `lpmake`, `simg2img` и `lpunpack` доступны из согласованных версий host tools. Если tool требует общие библиотеки, используйте комплект библиотек той же сборки инструментов в изолированной среде; не заменяйте системные библиотеки Linux.
@@ -2671,3 +2674,430 @@ APK объясняют 97,43% общего разрыва. При этом об�
 Учитывайте ограничение на размер сразу, но не превращайте сравнение чужого состава в безусловный список исключений. Сначала установите воспроизводимую аппаратную основу, минимальный функциональный системный продукт и его контракты; измеряйте собственный итоговый комплект и меняйте по одному объяснимому параметру за итерацию. Применяйте обычные предусмотренные способы проверки/install для своей модели, не подменяйте доказательства доверия статическим совпадением. После минимального запуска закрывайте конкретные аппаратные сценарии, затем оптимизацию приложений и регрессии. На каждом этапе используйте критерии из приложений A–G, но сохраняйте ровно ту пару образов и тот результат, на которые ссылается вывод.
 
 Этот разбор даёт направление реконструкции инженерного маршрута, а не утверждение, что исходный автор выполнил шаги именно в таком порядке или что найден полный набор его изменений.
+
+## Приложение I. Практический маршрут новичка для A51
+
+Используйте этот раздел как последовательную учебную работу, а главы и предыдущие приложения — как справочник. Каждый шаг заканчивается проверяемым результатом. Открытая аппаратная основа A51 — пример, а не универсальная гарантия совместимости произвольного донора. В упражнениях используются отдельные собственные workspace, локальные метаданные или синтетические файлы. Реальная аппаратная проверка не заменяется лабораторией.
+
+| Шаг | Что сделать | Результат для перехода дальше |
+|---|---|---|
+| I.1 | Проверить Linux/инструменты, провести лабораторный round-trip из G | `HOST_FILE_CHECK_OK`, `LP_INVENTORY_OK` |
+| I.2 | Проверить target, закрепить открытую аппаратную базу | source lock и проверенные product/arch, не просто название ветки |
+| I.3 | Сверить X/Y/Z и покрытие ведомостей | JSONL со статусами отдельных ролей; UNKNOWN не выдаётся за совпадение |
+| I.4 | Проверить принцип продуктовых комплектаций на собственном открытом продукте | фактический build и UI smoke, только если он действительно выполнен |
+| I.5 | Диагностировать первый запуск собственного C | фактический журнал первой ошибки либо `BOOT_OK`/`DISPLAY_OK`/`INPUT_OK` |
+| I.6 | Сверить итоговые байты и обязательные результаты | PASS gate и независимые аппаратные доказательства |
+
+Прежде чем считать конкретный порт воспроизводимым, нужен полный согласованный набор исходных и законно доступных продуктовых входов, конфигурация C, штатные образы и выполненные испытания на точном варианте A51. При недостающем контракте или отсутствии подтверждённого способа установки статус этапа `BLOCKED`, а не обещание, что любую прошивку можно идеально перенести.
+
+### I.1. Первые 30 минут на чистом Linux: инструменты и первый отчёт
+
+Это нулевой этап перед практической адаптацией. Временные интервалы условные: SHA и полный тест многогигабайтного ZIP могут занять больше времени. Достаточно обычного пользователя Linux: ничего не устанавливаем, не монтируем и не подключаем телефон. Если у вас нет проверенного OTA, начните с собственных лабораторных файлов из приложения G. Не загружайте случайный архив ради упражнения.
+
+**0–5 минут.** Проверьте архитектуру хоста, свободное место и наличие команд. Отсутствие команды отличается от ошибки разбора образа.
+
+```bash
+uname -sm
+df -B1 .
+for t in sha256sum stat file unzip zipinfo tar lz4 xz python3 git \
+  payload-dumper-go simg2img lpdump lpunpack lpmake dump.erofs fsck.erofs dumpe2fs e2fsck; do
+  if p=$(command -v "$t"); then printf '%-20s %s\n' "$t" "$p"; else printf '%-20s MISSING\n' "$t"; fi
+done
+```
+
+**5–10 минут.** Уточните пакет, предоставляющий каждую команду. Ниже только чтение локальной базы пакетов, без обновления репозиториев и без установки. Выполняйте лишь строку для своего дистрибутива:
+
+```bash
+# Arch
+pacman -Q coreutils file unzip tar lz4 xz python git android-tools erofs-utils e2fsprogs
+pacman -Si android-tools erofs-utils
+# Debian / Ubuntu
+dpkg-query -W coreutils file unzip tar lz4 xz-utils python3 git android-sdk-libsparse-utils erofs-utils e2fsprogs
+apt-cache policy android-sdk-libsparse-utils erofs-utils
+```
+
+- Arch: официальный пакет [android-tools, список файлов](https://archlinux.org/packages/extra/x86_64/android-tools/files/) включает simg2img и LP-утилиты. [erofs-utils](https://archlinux.org/packages/extra/x86_64/erofs-utils/) предоставляет анализаторы EROFS.
+- Debian Trixie: [android-sdk-libsparse-utils](https://packages.debian.org/trixie/amd64/android-sdk-libsparse-utils/filelist), [erofs-utils](https://packages.debian.org/trixie/erofs-utils). В указанном sparse-пакете simg2img есть, LP-утилит нет.
+- Ubuntu Noble: [android-sdk-libsparse-utils](https://packages.ubuntu.com/noble/amd64/android-sdk-libsparse-utils/filelist), [erofs-utils](https://packages.ubuntu.com/noble/erofs-utils). Аналогично, не предполагайте наличие LP-команд после установки sparse-пакета.
+- Официальные источники отсутствующих LP-инструментов: [AOSP partition_tools](https://android.googlesource.com/platform/system/extras/+/refs/heads/main/partition_tools/) и соответствующий полному source build host bundle. Проверяйте список его инструментов и библиотек. Для payload выберите закреплённый [release payload-dumper-go](https://github.com/ssut/payload-dumper-go/releases), соответствующий формату входа.
+
+Для Arch, если действительно нужны отсутствующие инструменты и вы готовы к установке через штатный менеджер пакетов, соответствующие официальные пакеты — `android-tools`, `erofs-utils`, `git-lfs`, `repo`. Например, `sudo pacman -S --needed android-tools erofs-utils git-lfs repo`. Не обновляйте отдельные зависимости вручную на rolling-release и не подменяйте системные библиотеки. Это необязательное действие пользователя, не часть read-only упражнения.
+
+Для каждого бинарника фиксируйте версию пакета либо исходный tag/commit, платформу, контрольную сумму дистрибутива и digest выбранного файла. Например, после подтверждения наличия `dump.erofs`:
+
+```bash
+dump.erofs -V
+sha256sum "$(command -v dump.erofs)"
+```
+
+Если программа найдена, но loader сообщает недостающую shared library, статус `HOST_TOOL_BLOCKED`. Для уже проверенного доверенного host-бинарника диагностируйте зависимости, например `ldd "$(command -v lpdump)"`. Нужен согласованный комплект с конкретного релиза, а не случайная библиотека с похожим именем. Успех `command -v` не является успешным запуском.
+
+**10–20 минут.** Установите тип входа. Для уже имеющегося разрешённого A/B OTA укажите переменную `ota` с путём к локальному архиву; список и манифест не заменяют его штатную проверку целостности и происхождения (B.1–B.5).
+
+```bash
+(
+  set -euo pipefail
+  : "${ota:?Укажите путь к проверяемому локальному OTA}"
+  test -f "$ota"
+  stat -c '%n %s' "$ota"
+  sha256sum "$ota"
+  file "$ota"
+  unzip -t "$ota"
+  zipinfo -l "$ota"
+  payload-dumper-go -l "$ota"
+)
+```
+
+Последнюю команду выполняйте для действительно установленного формата payload: другие ZIP/TAR обрабатываются по G.1–G.2. Если в ZIP нет нужной записи или утилита завершилась ошибкой, сохраните статус ошибки. Не принимайте список разделов за проверенный конечный образ. Сверка точной базы и ожидаемых полных хешей обязательна перед любым выводом о восстановленном содержимом.
+
+**20–30 минут.** Пройдите независимую read-only проверку лабораторного TAR/LZ4 и LP-файлов из G.2–G.4. Переменная `lab` должна указывать на уже созданный собственный лабораторный каталог, содержащий эти файлы; LP и EROFS утилиты должны быть из ранее выбранного проверенного комплекта.
+
+```bash
+(
+  set -euo pipefail
+  : "${lab:?Укажите каталог собственной лаборатории G}"
+  files=("$lab/demo.tar.lz4" "$lab/demo.tar" "$lab/tree/note.txt" "$lab/lab.sparse" "$lab/lab.raw" "$lab/lab.erofs" "$lab/unpacked/lab_data.img")
+  before=$(sha256sum "${files[@]}")
+  lz4 -t "$lab/demo.tar.lz4"
+  lz4 -dc "$lab/demo.tar.lz4" | cmp - "$lab/demo.tar"
+  tar -tvf "$lab/demo.tar"
+  tar -xOf "$lab/demo.tar" note.txt | cmp - "$lab/tree/note.txt"
+  file "$lab/lab.sparse" "$lab/lab.raw"
+  stat -c '%n %s' "$lab/lab.sparse" "$lab/lab.raw" "$lab/unpacked/lab_data.img"
+  dump.erofs -s "$lab/unpacked/lab_data.img"
+  fsck.erofs --extract "$lab/unpacked/lab_data.img"
+  cmp -n "$(stat -c %s "$lab/lab.erofs")" "$lab/lab.erofs" "$lab/unpacked/lab_data.img"
+  test "$before" = "$(sha256sum "${files[@]}")"
+  printf '%s\n' 'HOST_FILE_CHECK_OK'
+)
+```
+
+Здесь `--extract` без каталога назначения (сверьте справку своей версии) проверяет возможность полного чтения EROFS, а `cmp -n` сравнивает только длину исходной файловой системы, не зарезервированный хвост LP. Ничего не распаковывается в рабочее дерево. Для отдельной проверки метаданных LP:
+
+```bash
+lpdump -s 0 "$lab/lab.raw"
+```
+
+Контрольный локальный прогон: LZ4 → TAR 10 240 B совпал побайтно, содержимое собственного note.txt совпало, raw LP 67 108 864 B и извлечённый host-раздел 1 048 576 B проверены, префикс EROFS 4096 B совпал. Все семь входных SHA-256 остались неизменны. Первый запуск `lpdump` завершился ошибкой loader: прежний бинарник требовал `libprotobuf.so.37.0.0`, тогда как хост имел 37.1.0. Не переименовывайте `.so` и не создавайте символические ссылки между версиями. Для повторного прогона из официального подписанного Arch-пакета `android-tools 37.0.1-3` в отдельную временную папку получен host `lpdump`: подпись пакета проверена публичным Arch keyring, зависимость соответствует 37.1.0. Повторный запуск успешен: LP metadata v10.0, один слот, группа 50 331 648 B, raw super 67 108 864 B, раздел 1 048 576 B. `HOST_FILE_CHECK_OK` и `LP_INVENTORY_OK`, все семь входных SHA неизменны. Пакеты системы не менялись, реальные OTA не использовались.
+
+Завершайте этап ведомостью: вход, точная длина, SHA-256, ожидаемая форма, версия инструмента, exit status, фактическое наблюдение, следующая проверка. Если следующая фаза создаёт файлы в G, принимайте их только после полного выхода утилиты и проверки длины/целостности; старый или частичный output не годится. К разбору системного слоя переходите после полного `HOST_FORMAT_OK`, не подменяя им результаты сборки и запуска.
+
+### I.2. Закрепить открытую аппаратную основу target (пример: Galaxy A51)
+
+Цель: получить проверяемый исходный baseline для **SM-A515F, codename `a51`**, без изменения телефона и без привязки к какой-либо OEM-системе. Это подготовка новой собственной сборки, не точная реконструкция старого чужого релиза.
+
+1. **Проверьте источник.** На странице [device tree A51](https://github.com/Parbindar7/android_device_samsung_a51) найдите `AndroidProducts.mk`, `lineage.dependencies`, `BoardConfig.mk` и продуктовую конфигурацию. Опубликован [local manifest](https://github.com/Parbindar7/local_manifests/blob/lineage-24.0/common.xml) для текущей линии разработки на Android 17, а [README](https://github.com/Parbindar7/local_manifests/blob/lineage-24.0/README.md) описывает её сборочный target. Это общественный проект, а не утверждение о статусе официальной поддержки LineageOS.
+2. **Проверьте обе ветки, не скачивая всё дерево.** В новом Bash-терминале выполните команды ниже; при ошибке любой проверки остановитесь. Планируйте полный sync отдельно согласно [требованиям build host](https://source.android.com/docs/setup/start/requirements). Для актуального полного AOSP официальный ориентир — 400 GB свободного диска и 64 GB RAM; конкретный community build может иметь другие требования. Проверяйте `free -h`, `df -h .` и `nproc` перед тяжёлой фазой.
+
+```sh
+set -o pipefail
+branch=lineage-24.0
+platform=https://github.com/LineageOS/android.git
+local_recipe=https://github.com/Parbindar7/local_manifests.git
+git ls-remote --exit-code "$platform" "refs/heads/$branch"
+git ls-remote --exit-code "$local_recipe" "refs/heads/$branch"
+git --version && git lfs version && repo version
+```
+
+Ожидается одна строка Git SHA + точный ref от каждого `ls-remote`. Контрольный запрос 24.12.2026 подтвердил существование обеих веток: platform `8f999e214b9134cad51f34ff78ac62cb9c1db8a1`, local recipe `66c496d4938323ffea416e99763b94fb07d04867`. Это снимок текущих ref, не исторический manifest исследованного бинарного выпуска. При повторении получайте актуальные ref и сохраняйте именно выбранные ревизии. Непустая строка с иной веткой или ошибка сети — не подтверждение. Используйте [справку Git ls-remote](https://git-scm.com/docs/git-ls-remote).
+
+3. **Выделите новый checkout.** Следующий пример требует достаточно места и создаёт только новый host-workspace; он не изменяет существующий проект. Сохраните оба SHA, которые фактически вернули запросы, и сверяйте их после получения данных. Если имя каталога уже существует, выберите другое, не очищайте его автоматически.
+
+```sh
+mkdir a51-source-study && cd a51-source-study && mkdir records &&
+git ls-remote --exit-code "$platform" "refs/heads/$branch" > records/platform.ref &&
+git ls-remote --exit-code "$local_recipe" "refs/heads/$branch" > records/local-ref.txt &&
+repo init -u "$platform" -b "$branch" --git-lfs &&
+test "$(git -C .repo/manifests rev-parse HEAD)" = "$(cut -f1 records/platform.ref)" &&
+test ! -e .repo/local_manifests &&
+git clone --branch "$branch" --single-branch "$local_recipe" .repo/local_manifests &&
+test "$(git -C .repo/local_manifests rev-parse HEAD)" = "$(cut -f1 records/local-ref.txt)" &&
+git -C .repo/local_manifests checkout --detach "$(cut -f1 records/local-ref.txt)" &&
+sha256sum .repo/local_manifests/common.xml > records/local-manifest.sha256
+```
+
+Все проверки `test` в этой последовательности должны вернуть 0; `&&` прекращает цепочку при первой ошибке. Если branch HEAD успел сдвинуться, перепроверьте выбранный source revision; не подменяйте записанный ref новым без решения. Команды Repo см. [официальная справка](https://source.android.com/docs/setup/reference/repo).
+
+4. **До sync проверьте содержимое manifest.** В текущей опубликованной конфигурации 26 проектных entries, включая device/common/kernel, аппаратные зависимости и разрешённые для конкретной собственной сборки входы. Прочитайте файл и применимые лицензии; если среди обязательных входов есть недоступные или не разрешённые для вашей сборки компоненты, не запускайте полный sync и выберите поддерживаемый разрешённый recipe. Указание ветки в `remote revision` означает, что project revisions ещё не закреплены. Никаких неизвестных патчей или дополнительных репозиториев для исправления доверия.
+
+```sh
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+r = ET.parse('.repo/local_manifests/common.xml').getroot()
+print('projects:', len(r.findall('project')))
+for p in r.findall('project'):
+    if (p.get('path') or '').startswith(('device/samsung/a51', 'device/samsung/universal9611-common', 'kernel/samsung/universal9611')):
+        print(p.get('path'), p.get('revision') or 'inherited revision')
+PY
+```
+
+Это проверка только локального XML; она не разрешает или не валидирует весь итоговый граф Repo. Если количество проектов сейчас другое, фиксируйте реальный результат и изучите изменения, не восстанавливайте старое число вручную.
+
+5. **Отдельный дорогостоящий этап.** После проверки ресурсов, источников и прав на все обязательные входы синхронизируйте новый собственный workspace штатным `repo sync -c -j4`, увеличивая параллельность только при необходимости. При неполной синхронизации, недоступном входе или ошибке контрольной суммы остановитесь; не используйте принудительное очищение дерева. После успешного sync закрепите фактический состав всех проектов:
+
+```sh
+repo manifest -r -o records/manifest.lock.xml
+repo status > records/source-status.txt
+repo version > records/repo-version.txt
+sha256sum records/manifest.lock.xml
+git -C .repo/manifests rev-parse HEAD
+git -C .repo/local_manifests rev-parse HEAD
+git -C device/samsung/a51 rev-parse HEAD
+git -C device/samsung/universal9611-common rev-parse HEAD
+git -C kernel/samsung/universal9611 rev-parse HEAD
+```
+
+Убедитесь, что все необходимые projects действительно представлены в lock и рабочие деревья чистые. `repo manifest -r` фиксирует текущие HEAD, а не uncommitted изменения; дополнительные non-Repo inputs фиксируются отдельно. Учтите, что sync может обновить platform manifest: проверьте его итоговый SHA, сравните с выбранной ревизией и объясните изменение прежде, чем принимать lock. Сохраните принятый lock в собственном versioned manifest repository, чтобы повторная сборка могла использовать фиксированные revisions, а не новые головы веток. [Manifest format](https://gerrit.googlesource.com/git-repo/+/refs/heads/stable/docs/manifest-format.md).
+
+6. **Проверьте target ещё до тяжёлой компиляции.** В [AndroidProducts.mk](https://github.com/Parbindar7/android_device_samsung_a51/blob/lineage-24.0/AndroidProducts.mk) объявлен `lineage_a51.mk`, а в README текущего recipe указан release config `cp2a`. Для подтверждённого полного дерева (только ваш собственный build) можно выполнить штатный выбор конфигурации:
+
+```sh
+source build/envsetup.sh &&
+lunch lineage_a51-cp2a-user &&
+get_build_var TARGET_PRODUCT &&
+get_build_var TARGET_ARCH &&
+printf '%s\n' "$ANDROID_PRODUCT_OUT"
+```
+
+Ожидается `lineage_a51` и `arm64`; `ANDROID_PRODUCT_OUT` должен указывать на выбранный output, при необходимости сверяйте со сводкой `lunch`. Ошибка product/release config требует сверки конкретного manifest и официальной инструкции, не случайной подстановки переменных. `lunch` не собирает полный ROM. [AOSP build workflow](https://source.android.com/docs/setup/build/building).
+
+7. **Контроль baseline.** Сохраните таблицу: source lock SHA; actual device/common/kernel SHA; checked product/release/variant; разрешённые дополнительные inputs и их точные хеши; toolchain; дата. Для фактически опубликованного target release проверьте размер и SHA из собственного authoritative release catalog, но не путайте его с только что полученным `manifest.lock.xml`. Автоматический GitHub Source code archive не является манифестом полной Android-сборки.
+
+Итог упражнения: `SOURCE_CANDIDATE` после выбора веток; `SOURCE_LOCK_VERIFIED` после полного успешного sync и проверки clean lock; `BASELINE_CONFIG_VERIFIED` после подтверждения target. Только отдельная успешная штатная сборка и реальные тесты дают дальнейшие статусы. Если точный исторический manifest не опубликован, он остаётся `UNKNOWN` даже при наличии нового рабочего workspace.
+
+### I.3. Сравнить подготовленные ведомости X, Y, Z
+X — исходная системная ведомость, Y — наблюдаемый референс, Z — аппаратная база target (как в приложении H). Буквы в выводе CLI обозначают позиции входов; при сравнении собственного C зафиксируйте, какой фактический объект передан на каждую позицию. Каждая ведомость — JSON-массив, одна строка на одинаковую обезличенную роль; никаких имён закрытых файлов и бинарников в задании.
+Пример одной строки собственной ведомости:
+```json
+[{"role":"public.ui.sample","sha256":null,"logical_bytes":1024,"coverage":"OBSERVED"}]
+```
+`sha256` — известный SHA-256 в hex (64 знака) либо null; logical_bytes — неотрицательное целое (байты содержимого, не disk usage), либо null для неполного наблюдения. Coverage: OBSERVED, PARTIAL, UNKNOWN, SKIPPED.
+Используйте [tools/compare_receipts.py](tools/compare_receipts.py). Он читает только переданные JSON (до 4 МиБ каждый), не открывает анализируемые файлы, не проверяет прошивку или устройство, не делает внешних запросов и ничего не изменяет.
+Вызовите из корня репозитория гайда, указав пути к своим ведомостям:
+```sh
+python3 -IB tools/compare_receipts.py --self-test
+python3 -IB tools/compare_receipts.py X.json Y.json Z.json
+```
+Вывод JSON Lines содержит пару X/Y, X/Z или Y/Z, роль и статус; можно передать только две ведомости. Индексация отклоняет повтор роли, отрицательные размеры и недопустимый SHA-256.
+- SAME_BYTES: обе подтверждённые записи сообщают одинаковые SHA-256 и длину; достоверность зависит от происхождения ведомостей, утилита сама файл не хеширует.
+- SAME_SIZE_UNVERIFIED: длины равны, но не хватает одного или обоих хешей.
+- DIFFERENT: подтверждённые длины различаются или различаются оба известные хеша; причина изменения неизвестна.
+- UNKNOWN: нет строки, покрытие неполное или одинаковый хеш противоречит разным длинам. Это не «файл отсутствует».
+На host выполнены семь групп синтетических тестов: совпадение, отсутствие хеша, разные хеши, разные длины, неполное покрытие/нет строки, противоречие, повтор роли.
+Фактический результат Python 3.14.10: `7/7 PASS (coverage/missing row tested together)`.
+Дополнительный CLI smoke X/Y/Z через три тестовых JSON-потока: X/Y SAME_BYTES, X/Z и Y/Z SAME_SIZE_UNVERIFIED; выход 0.
+Даже когда X/Z и Y/Z равны по всем измеренным ролям, это не полный VINTF checker и не доказательство реального запуска.
+
+### I.4. Проверить свою конфигурацию продукта на открытом AOSP
+Этот опыт выполняется в отдельном исходном дереве AOSP, не в образах телефона и не в закрытом OTA. Он показывает отбор собственного модуля, а не способ собрать стороннюю прошивку для физического аппарата.
+Конкретная основа примера — открытый Cuttlefish x86_64, тег AOSP `android-15.0.0_r7`; исходный [AndroidProducts.mk](https://android.googlesource.com/device/google/cuttlefish/+/refs/tags/android-15.0.0_r7/AndroidProducts.mk) содержит продукт `aosp_cf_x86_64_phone` и конфигурацию `trunk_staging-userdebug`.
+Подготовьте поддерживаемый AOSP checkout и хост по [Build Android](https://source.android.com/docs/setup/build/building) и [Cuttlefish](https://source.android.com/docs/devices/cuttlefish/get-started). Ниже — проверяемый учебный пример конфигурации, не отчёт о реально выполненном build.
+
+**1. Создать собственное приложение** в `packages/apps/ExamplePortSmoke/` (все файлы примера принадлежат автору учебного продукта).
+Файл `Android.bp`:
+```bp
+android_app {
+    name: "ExamplePortSmoke",
+    srcs: ["src/**/*.java"],
+    manifest: "AndroidManifest.xml",
+    resource_dirs: ["res"],
+    sdk_version: "current",
+    min_sdk_version: "23",
+    product_specific: true,
+}
+```
+Файл `AndroidManifest.xml`:
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.course.smoke">
+    <application android:label="@string/app_name">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+Файл `res/values/strings.xml`:
+```xml
+<resources>
+    <string name="app_name">Port smoke</string>
+    <string name="ready">PORT_SMOKE_READY</string>
+    <string name="ok">PORT_SMOKE_OK</string>
+</resources>
+```
+Файл `src/org/example/course/smoke/MainActivity.java`:
+```java
+package org.example.course.smoke;
+import android.app.Activity;
+import android.os.Bundle;
+import android.widget.Button;
+public final class MainActivity extends Activity {
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        Button button = new Button(this);
+        button.setText(R.string.ready);
+        button.setOnClickListener(v -> button.setText(R.string.ok));
+        setContentView(button);
+    }
+}
+```
+Нет специальных разрешений, внешних библиотек, системных ролей или сетевых требований. Product-specific означает размещение в product-составе, а не привилегированный доступ. Подпись задаётся штатной конфигурацией собственной сборки, не чужими ключами.
+
+**2. Зарегистрировать два учебных продукта** в отдельном каталоге `device/example/course/`, не удаляя файлы базового продукта.
+Файл `AndroidProducts.mk`:
+```make
+PRODUCT_MAKEFILES := $(LOCAL_DIR)/lab_cf_base.mk $(LOCAL_DIR)/lab_cf_extra.mk
+COMMON_LUNCH_CHOICES := lab_cf_base-trunk_staging-userdebug lab_cf_extra-trunk_staging-userdebug
+```
+Файл `lab_cf_base.mk`:
+```make
+$(call inherit-product, device/google/cuttlefish/vsoc_x86_64/phone/aosp_cf.mk)
+PRODUCT_NAME := lab_cf_base
+PRODUCT_MODEL := Example Lab Base
+```
+Файл `lab_cf_extra.mk`:
+```make
+$(call inherit-product, device/example/course/lab_cf_base.mk)
+PRODUCT_NAME := lab_cf_extra
+PRODUCT_MODEL := Example Lab Extra
+PRODUCT_PACKAGES += ExamplePortSmoke
+```
+PRODUCT_DEVICE и аппаратный контракт остаются от поддерживаемой виртуальной основы. Модуль всегда определён, но только Extra выбирает его включение. Base является обратимой контрольной комплектацией; штатные компоненты обеих одинаково наследуются.
+Подтверждение синтаксиса: [Product makefiles](https://source.android.com/docs/setup/create/new-device), [Product partitions](https://source.android.com/docs/core/architecture/partitions/product-partitions), [Soong module examples](https://android.googlesource.com/platform/build/soong/+/android17-release/docs/mk2bp.md).
+
+**3. Собрать и измерить.** Из корня подготовленного дерева в двух независимых shell-сессиях, с отдельными OUT_DIR, выполнить:
+```sh
+( export OUT_DIR=out/course-base;  source build/envsetup.sh && lunch lab_cf_base-trunk_staging-userdebug && m )
+( export OUT_DIR=out/course-extra; source build/envsetup.sh && lunch lab_cf_extra-trunk_staging-userdebug && m )
+```
+Перед тяжёлой сборкой в надлежащем окружении каждой конфигурации можно выполнить `m nothing` (проверка структуры, не компиляция). Вновь выберите каждую конфигурацию с её OUT_DIR и проверьте `test -f "$(get_build_var PRODUCT_OUT)/product/app/ExamplePortSmoke/ExamplePortSmoke.apk"`: в Extra ожидается код 0, в Base — ненулевой. Если продукт использует другой предусмотренный путь размещения, сверяйте именно артефакт из installed-files. Проверьте installed-files/финальные образы обеих сборок; сравните raw-размеры. Только `m ExamplePortSmoke` доказывает компиляцию модуля, не включение в product.
+Проверьте собственный APK через `apkanalyzer manifest application-id`, `apkanalyzer manifest permissions`, `apkanalyzer manifest print`, `apkanalyzer files list`, `apksigner verify` и SHA-256: MAIN/LAUNCHER есть, специальных разрешений и упакованных нативных библиотек не ожидается. В Extra проверьте отсутствие неожиданного добавления привилегий и библиотек; не меняйте проверки для устранения ошибок.
+
+**4. Smoke на виртуальном Cuttlefish.** Запускайте по официальной процедуре каждый готовый образ с соответствующим хостом и независимым чистым тестовым состоянием. На авторизованном виртуальном устройстве Extra: `adb -s "$SERIAL" shell pm path org.example.course.smoke`, затем `adb -s "$SERIAL" shell am start -W -n org.example.course.smoke/.MainActivity`.
+PASS только если виден PORT_SMOKE_READY, после нажатия — PORT_SMOKE_OK, а обычные функции основы не регрессировали. На Base пакет отсутствует, рабочий стол и настройки остаются доступны. На повторной Extra-сборке приложение вновь присутствует.
+Этот результат относится исключительно к открытому лабораторному продукту; он не доказывает запуск или совместимость произвольного ARM64 OEM-образа на реальном смартфоне.
+
+### I.5. Разобрать ошибку первого запуска или чёрный экран A51
+
+Задача новичка — установить первую неуспешную стадию, а не угадывать нужный патч по цвету экрана.
+Ниже — диагностический runbook для своего авторизованного тестового A51 и уже подготовленного совместимого кандидата.
+До эксперимента сохраните версию известной рабочей target-сборки, предполагаемый build кандидата и документированный способ возвращения к рабочей системе.
+Если телефон перегревается, циклически перезапускается или есть риск потери данных, остановите прогон.
+
+#### Шаг 1. Установить, на каком ПК и в каком состоянии вы работаете
+
+На компьютере откройте терминал, где установлены официальные Android SDK Platform-Tools.
+
+```sh
+hostname
+command -v adb
+adb version
+adb devices -l
+```
+
+Имя компьютера и serial устройства записывайте только в приватный учебный журнал.
+Если adb не найден, сначала решите проблему установки официальных Platform-Tools; это ещё не ошибка ROM.
+
+| Наблюдение | Итог | Следующее безопасное действие |
+|---|---|---|
+| Список устройств пуст | BLOCKED: транспорт не установлен | Проверить известный рабочий кабель данных, USB-порт и доступность ADB на своей контрольной системе |
+| offline | BLOCKED: устройство не отвечает ADB | Зафиксировать состояние, проверить обычное USB-соединение и повторить обнаружение |
+| unauthorized | STOP: нет подтверждённого доступа | Использовать только штатное подтверждение владельцем на доступном экране |
+| recovery или sideload | STOP для проверки Android Framework | Зафиксировать режим и следовать документации target; это не рабочий Android |
+| device | NEXT: ADB доступен | Проверить идентичность сборки и признак завершённой загрузки |
+
+Отсутствие ADB не доказывает, что ядро не запустилось; ответ device не доказывает, что Android загрузился.
+
+#### Шаг 2. Проверить идентичность и состояние запуска
+
+Задайте TEST_SERIAL локально значением из строки своего аппарата в adb devices.
+
+```sh
+adb -s "$TEST_SERIAL" shell getprop ro.product.vendor.device
+adb -s "$TEST_SERIAL" shell getprop ro.build.fingerprint
+adb -s "$TEST_SERIAL" shell getprop sys.boot_completed
+adb -s "$TEST_SERIAL" shell getprop init.svc.zygote
+adb -s "$TEST_SERIAL" shell getprop init.svc.surfaceflinger
+```
+
+Сверьте vendor-идентичность и fingerprint со своей ведомостью ожидаемого кандидата, а не с названием ZIP.
+Повторите снимок свойств в заранее выбранные моменты относительно старта, сравнивая с обычной длительностью запуска рабочей базы.
+Если sys.boot_completed пуст или не равен 1, завершение загрузки не подтверждено; если равен 1, физический дисплей всё равно нужно проверить.
+Имена служб могут различаться между сборками: пустое свойство отдельной службы не доказывает её отсутствия.
+
+#### Шаг 3. Сохранить первое отклонение
+```sh
+adb -s "$TEST_SERIAL" logcat -d -b crash > crash-local.txt
+adb -s "$TEST_SERIAL" logcat -d -b system -t 800 > system-local.txt
+```
+
+Эти файлы остаются локальными; перед публикацией удалите персональные данные и идентификаторы.
+Ищите первое аварийное завершение или подтверждённый повторный старт службы, а не последнюю строку с ERROR.
+Пустой журнал crash не равен отсутствию ошибок, а timeout команды — не доказательство отсутствия службы.
+
+#### Шаг 4. Если ADB работает, но панель остаётся чёрной
+```sh
+adb -s "$TEST_SERIAL" shell dumpsys display
+adb -s "$TEST_SERIAL" shell dumpsys SurfaceFlinger
+adb -s "$TEST_SERIAL" shell dumpsys input
+```
+
+В отчёте display ищите реально обнаруженный внутренний дисплей, активный режим и состояние питания; в SurfaceFlinger — доступное состояние композиции; во вводе — регистрацию сенсора.
+
+| Первое отклонение | Статус | Следующее доказательство |
+|---|---|---|
+| Нужный build не идентифицирован | STOP | Уточнить фактически запущенный артефакт |
+| Загрузка не завершена и имеется повторяемый crash | FAIL запуска | Локализовать первую неисправную службу по времени и стеку |
+| boot_completed=1, внутренний дисплей не обнаружен | FAIL дисплейного этапа | Согласованность состояния Composer и обнаруженного дисплея |
+| Дисплей обнаружен, режим не подтверждён | FAIL/UNKNOWN режима | Список режимов и активная конфигурация в контрольном прогоне |
+| Режим подтверждён, физическая панель чёрная | FAIL физического вывода | Сопоставление обычного тестового кадра с состоянием композиции |
+| Экран есть, сенсор не реагирует | FAIL ввода | Состояние InputReader и события в собственном тестовом окне |
+
+#### Пример учебного журнала (условные, не реальные измерения)
+```text
+Run: A51-course-02; baseline: control-01; candidate: test-02
+00:00  START: обычный запуск в поддерживаемом режиме
+00:35  ADB=device; выбран свой serial; build соответствует test-02
+01:20  boot_completed=1; zygote и surfaceflinger доступны
+01:28  display: внутренний дисплей не обнаружен; физическая панель чёрная
+01:40  FAIL на этапе обнаружения дисплея; touch NOT_RUN
+Следующий шаг: сравнить дисплейный контракт и состояние Composer с control-01.
+```
+
+В этом примере запуск framework подтверждён лишь наблюдаемыми признаками, но дисплей не работает; это не основание объявлять причину найденной либо менять проверку целостности.
+Ссылки на стандартные инструменты: [ADB](https://developer.android.com/tools/adb), [Logcat](https://developer.android.com/tools/logcat), [dumpsys](https://developer.android.com/tools/dumpsys).
+
+### I.6. Проверить допуск собственного кандидата к выпуску
+
+Это проверка допуска релиза, а не сравнение инвентарей и не установщик. Вход — только собственные разрешённые локальные артефакты и независимый отчёт QA.
+- `POLICY.json`: `groups` = {имя: {limit, reserve}} в байтах; `roles` = {роль: группа или null для архива}; `checks` = обязательные ID тестов. Политика принадлежит выпускающей стороне, не кандидату.
+- `MANIFEST.json.artifacts`: список {role, path, bytes, sha256, allocated}; relative path внутри ARTIFACT_ROOT. Для разделов bytes — проверенная длина raw image, allocated — измеренное выделение из финальной LP-разметки; для архивов allocated=0.
+- `MANIFEST.json.results`: список {id, status, subject, evidence}; QA независимо получает subject через `python3 tools/gate.py --subject POLICY.json MANIFEST.json` (хеш ввода, не PASS) и привязывает к нему настоящий отчёт. Только PASS обязательного теста допускает релиз.
+- LAYOUT подтверждается штатной независимой проверкой разметки (включая alignment и весь super), не этим кодом. Gate проверяет арифметику групп и соответствие фактических байтов декларациям, но не подлинность источника или истинность QA-отчёта.
+- Работайте в доверенной неизменяемой рабочей папке; это проверка согласованности, не песочница. Не подменяйте обязательный тест строкой PASS. BLOCKED/UNKNOWN/NOT_RUN/SKIP/N/A/FAIL означают недопуск данной строгой политики.
+
+Используйте [tools/gate.py](tools/gate.py) (Python 3.9+, только stdlib). Утилита не скачивает и не изменяет артефакты. Подготовьте независимую политику, ведомость своих артефактов и реальные отчёты. Даже успешный результат gate — проверка согласованности этих данных, а не подтверждение аппаратных испытаний.
+
+Учебный пример независимой политики со специально искусственным лимитом 16 B и резервом 4 B (не параметры телефона):
+```json
+{"groups":{"lab":{"limit":16,"reserve":4}},"roles":{"system":"lab","vendor":"lab","ota":null},"checks":["LAYOUT","VINTF","BOOT","HARDWARE","OTA","RETURN"]}
+```
+Записи artifacts должны содержать реальные размеры, SHA-256 и измеренные allocations; не используйте искусственный лимит для настоящего аппарата. `--subject` вычисляет привязку ведомости к политике и не проверяет файлы или тесты. Получите реальные результаты независимо, затем запустите проверку допуска.
+
+Запуск на хосте: `python3 tools/gate.py POLICY.json MANIFEST.json ARTIFACT_ROOT`. Код возврата ненулевой при REJECT; устройство не используется.
+Синтетический прогон `python3 tools/gate.py --selftest` проверен: положительное попадание в лимит и 11 отклонённых отрицательных случаев (overflow, SHA, missing, duplicate, 6 непроходных статусов, stale subject).
+```text
+PASS synthetic: fit; 11 invalid cases rejected
+```
+Для повторной проверки обеих утилит из корня репозитория запустите:
+
+```sh
+python3 -B -m unittest discover -s tools -p 'test_*.py' -v
+```
+
+Проверенный локальный результат: **9/9 независимых CLI-тестов PASS**, включая повторные self-test, попарное сравнение трёх JSON, отказ на дублирующийся JSON-ключ, правильный расчёт по реальным маленьким синтетическим файлам и отказ при их повреждении, отсутствии/непройденном обязательном тесте, ссылке на файл вне папки артефактов и повторе inode. Все временные файлы создаются заново в тестовой директории; тест не использует Android или устройство. Код тестов: [tools/test_tools.py](tools/test_tools.py).
+
+Этот вывод подтверждает логику кода на искусственных входах, не запуск прошивки. Для реального кандидата отчёты LAYOUT/VINTF/BOOT/HARDWARE/OTA/RETURN остаются обязательными.
+Источники: [лимиты динамических разделов AOSP](https://source.android.com/docs/core/ota/dynamic_partitions/implement), [VINTF match rules](https://source.android.com/docs/core/architecture/vintf/match-rules).
