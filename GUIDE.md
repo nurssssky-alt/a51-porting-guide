@@ -2801,6 +2801,21 @@ git --version && git lfs version && repo version
 
 Ожидается одна строка Git SHA + точный ref от каждого `ls-remote`. Контрольный запрос 24.12.2026 подтвердил существование обеих веток: platform `8f999e214b9134cad51f34ff78ac62cb9c1db8a1`, local recipe `66c496d4938323ffea416e99763b94fb07d04867`. Это снимок текущих ref, не исторический manifest исследованного бинарного выпуска. При повторении получайте актуальные ref и сохраняйте именно выбранные ревизии. Непустая строка с иной веткой или ошибка сети — не подтверждение. Используйте [справку Git ls-remote](https://git-scm.com/docs/git-ls-remote).
 
+Перед ресурсоёмким checkout можно подтвердить recipe обычным Git без `repo` и без скачивания platform tree. Это отдельная папка исследования, не будущий build workspace:
+
+```sh
+audit=$(mktemp -d)
+git clone --depth 1 --no-tags --single-branch --branch "$branch" "$local_recipe" "$audit/local_manifests" &&
+git clone --depth 1 --no-tags --single-branch --branch "$branch" https://github.com/Parbindar7/android_device_samsung_a51.git "$audit/device" &&
+git -C "$audit/local_manifests" rev-parse HEAD &&
+sha256sum "$audit/local_manifests/common.xml" &&
+git -C "$audit/device" rev-parse HEAD &&
+grep -F 'lineage_a51.mk' "$audit/device/AndroidProducts.mk" &&
+test -f "$audit/device/lineage_a51.mk"
+```
+
+**Реальный контрольный прогон 24.12.2026:** оба небольших открытых checkout успешны; `common.xml` SHA-256 `835956c2227eb10acdac58dfbed56409fdab190f489d35f8aee2075aa01d0755`, local manifest HEAD `66c496d4938323ffea416e99763b94fb07d04867`; device tree HEAD `d26d423f6de510ce5c35a358b2252b366667f9f9`. В XML найдены 26 project entries, все три ожидаемых пути device/common/kernel присутствуют. `AndroidProducts.mk` и файл продукта `lineage_a51.mk` подтверждены. Это проверенный `SOURCE_CANDIDATE`, а не проверенная компиляция или совпадение с исторической ревизией. Полный sync не запускался.
+
 3. **Выделите новый checkout.** Следующий пример требует достаточно места и создаёт только новый host-workspace; он не изменяет существующий проект. Сохраните оба SHA, которые фактически вернули запросы, и сверяйте их после получения данных. Если имя каталога уже существует, выберите другое, не очищайте его автоматически.
 
 ```sh
