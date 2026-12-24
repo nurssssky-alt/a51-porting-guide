@@ -2682,7 +2682,7 @@ APK объясняют 97,43% общего разрыва. При этом об�
 
 | Шаг | Что сделать | Результат для перехода дальше |
 |---|---|---|
-| I.1 | Проверить Linux/инструменты, провести лабораторный round-trip из G | `HOST_FILE_CHECK_OK`, `LP_INVENTORY_OK` |
+| I.1 | Проверить Linux/инструменты, провести лабораторный round-trip из G | `HOST_FILE_CHECK_OK`, `LP_INVENTORY_OK` либо явный `LP_BLOCKED(host tools)` для независимой подготовки I.2 |
 | I.2 | Проверить target, закрепить открытую аппаратную базу | source lock и проверенные product/arch, не просто название ветки |
 | I.3 | Сверить X/Y/Z и покрытие ведомостей | JSONL со статусами отдельных ролей; UNKNOWN не выдаётся за совпадение |
 | I.4 | Проверить принцип продуктовых комплектаций на собственном открытом продукте | фактический build и UI smoke, только если он действительно выполнен |
@@ -2701,7 +2701,7 @@ APK объясняют 97,43% общего разрыва. При этом об�
 uname -sm
 df -B1 .
 for t in sha256sum stat file unzip zipinfo tar lz4 xz python3 git \
-  payload-dumper-go simg2img lpdump lpunpack lpmake dump.erofs fsck.erofs dumpe2fs e2fsck; do
+  payload-dumper-go simg2img lpdump lpunpack lpmake dump.erofs fsck.erofs dumpe2fs e2fsck mke2fs mkfs.erofs; do
   if p=$(command -v "$t"); then printf '%-20s %s\n' "$t" "$p"; else printf '%-20s MISSING\n' "$t"; fi
 done
 ```
@@ -2781,7 +2781,7 @@ lpdump -s 0 "$lab/lab.raw"
 
 Контрольный локальный прогон: LZ4 → TAR 10 240 B совпал побайтно, содержимое собственного note.txt совпало, raw LP 67 108 864 B и извлечённый host-раздел 1 048 576 B проверены, префикс EROFS 4096 B совпал. Все семь входных SHA-256 остались неизменны. Первый запуск `lpdump` завершился ошибкой loader: прежний бинарник требовал `libprotobuf.so.37.0.0`, тогда как хост имел 37.1.0. Не переименовывайте `.so` и не создавайте символические ссылки между версиями. Для повторного прогона из официального подписанного Arch-пакета `android-tools 37.0.1-3` в отдельную временную папку получен host `lpdump`: подпись пакета проверена публичным Arch keyring, зависимость соответствует 37.1.0. Повторный запуск успешен: LP metadata v10.0, один слот, группа 50 331 648 B, raw super 67 108 864 B, раздел 1 048 576 B. `HOST_FILE_CHECK_OK` и `LP_INVENTORY_OK`, все семь входных SHA неизменны. Пакеты системы не менялись, реальные OTA не использовались.
 
-Завершайте этап ведомостью: вход, точная длина, SHA-256, ожидаемая форма, версия инструмента, exit status, фактическое наблюдение, следующая проверка. Если следующая фаза создаёт файлы в G, принимайте их только после полного выхода утилиты и проверки длины/целостности; старый или частичный output не годится. К разбору системного слоя переходите после полного `HOST_FORMAT_OK`, не подменяя им результаты сборки и запуска.
+Завершайте этап ведомостью: вход, точная длина, SHA-256, ожидаемая форма, версия инструмента, exit status, фактическое наблюдение, следующая проверка. Если следующая фаза создаёт файлы в G, принимайте их только после полного выхода утилиты и проверки длины/целостности; старый или частичный output не годится. К разбору системного слоя переходите после полного `HOST_FORMAT_OK`, не подменяя им результаты сборки и запуска. Если LP-инструменты отсутствуют, запишите `LP_BLOCKED(host tools)` и не объявляйте полного PASS. Это не блокирует независимую проверку исходников I.2: вернитесь к G.4 после штатного получения согласованного host tool bundle. Не работайте с реальными LP-образами до снятия этой блокировки.
 
 ### I.2. Закрепить открытую аппаратную основу target (пример: Galaxy A51)
 
@@ -2879,6 +2879,24 @@ printf '%s\n' "$ANDROID_PRODUCT_OUT"
 
 7. **Контроль baseline.** Сохраните таблицу: source lock SHA; actual device/common/kernel SHA; checked product/release/variant; разрешённые дополнительные inputs и их точные хеши; toolchain; дата. Для фактически опубликованного target release проверьте размер и SHA из собственного authoritative release catalog, но не путайте его с только что полученным `manifest.lock.xml`. Автоматический GitHub Source code archive не является манифестом полной Android-сборки.
 
+8. **Соберите неизменённую аппаратную базу первым отдельным запуском.** Только после успешного source lock, проверки его трёх аппаратных ролей по J.2, ресурсов хоста и выбора продукта по пункту 6. Публичный [рецепт A51](https://github.com/Parbindar7/local_manifests/blob/lineage-24.0/README.md) использует `mka bacon`; ниже тот же штатный target с консервативной параллельностью. Выполняйте в настроенной Bash-сессии этого нового A51 workspace, а не в Cuttlefish или старом дереве:
+
+```bash
+(
+  set -euo pipefail
+  test "$(get_build_var TARGET_PRODUCT)" = lineage_a51
+  test "$(get_build_var TARGET_ARCH)" = arm64
+  test -n "${ANDROID_PRODUCT_OUT:-}"
+  test -f records/manifest.lock.xml
+  type mka >/dev/null
+  log=$(mktemp records/baseline-build.XXXXXX)
+  mka bacon -j4 2>&1 | tee "$log"
+  find "$ANDROID_PRODUCT_OUT" -maxdepth 1 -type f -name '*.zip' -print
+)
+```
+
+Сохраните exit status и журнал, затем по фактическому имени результата снимите размер, SHA-256 и сведения штатного формата выпуска. Отдельно проведите F.4 и установите, соответствует ли артефакт аппаратной базе. Ненулевой exit либо отсутствие ожидаемого свежего выходного комплекта — `BUILD_BLOCKED`, не готовый baseline. Если ресурсов недостаточно, остановитесь на `BASELINE_CONFIG_VERIFIED`; не переносите AOSP Cuttlefish-результат на A51. Команда и build target подтверждены опубликованным recipe, но сам полный build в исследованной лаборатории не запускался. Никаких изменений телефона на этом шаге.
+
 Итог упражнения: `SOURCE_CANDIDATE` после выбора веток; `SOURCE_LOCK_VERIFIED` после полного успешного sync и проверки clean lock; `BASELINE_CONFIG_VERIFIED` после подтверждения target. Только отдельная успешная штатная сборка и реальные тесты дают дальнейшие статусы. Если точный исторический manifest не опубликован, он остаётся `UNKNOWN` даже при наличии нового рабочего workspace.
 
 ### I.3. Сравнить подготовленные ведомости X, Y, Z
@@ -2889,7 +2907,25 @@ X — исходная системная ведомость, Y — наблюд
 ```
 `sha256` — известный SHA-256 в hex (64 знака) либо null; logical_bytes — неотрицательное целое (байты содержимого, не disk usage), либо null для неполного наблюдения. Coverage: OBSERVED, PARTIAL, UNKNOWN, SKIPPED.
 Используйте [tools/compare_receipts.py](tools/compare_receipts.py). Он читает только переданные JSON (до 4 МиБ каждый), не открывает анализируемые файлы, не проверяет прошивку или устройство, не делает внешних запросов и ничего не изменяет.
-Вызовите из корня репозитория гайда, указав пути к своим ведомостям:
+Чтобы не искать отсутствующие файлы X/Y/Z, сначала создайте три **синтетические** ведомости в новом каталоге и сравните их. Хеш X и Y здесь намеренно выдуманный, он не относится к настоящим файлам:
+
+```bash
+(
+  set -euo pipefail
+  lab_receipts=$(mktemp -d)
+  python3 - "$lab_receipts" <<'PY_RECEIPTS'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+for name, digest in [('X', 'a'*64), ('Y', 'a'*64), ('Z', None)]:
+    row = dict(role='lab.note', sha256=digest, logical_bytes=10, coverage='OBSERVED')
+    (root / (name + '.json')).write_text(json.dumps([row]), encoding='utf-8')
+PY_RECEIPTS
+  python3 -IB tools/compare_receipts.py "$lab_receipts/X.json" "$lab_receipts/Y.json" "$lab_receipts/Z.json"
+)
+```
+
+Ожидаются ровно три записи: X/Y `SAME_BYTES`, X/Z и Y/Z `SAME_SIZE_UNVERIFIED`. Для реального режима сначала создайте свои фактически измеренные ведомости. Вызовите из корня репозитория гайда, указав пути к своим ведомостям:
 ```sh
 python3 -IB tools/compare_receipts.py --self-test
 python3 -IB tools/compare_receipts.py X.json Y.json Z.json
@@ -2908,6 +2944,18 @@ python3 -IB tools/compare_receipts.py X.json Y.json Z.json
 Этот опыт выполняется в отдельном исходном дереве AOSP, не в образах телефона и не в закрытом OTA. Он показывает отбор собственного модуля, а не способ собрать стороннюю прошивку для физического аппарата.
 Конкретная основа примера — открытый Cuttlefish x86_64, тег AOSP `android-15.0.0_r7`; исходный [AndroidProducts.mk](https://android.googlesource.com/device/google/cuttlefish/+/refs/tags/android-15.0.0_r7/AndroidProducts.mk) содержит продукт `aosp_cf_x86_64_phone` и конфигурацию `trunk_staging-userdebug`.
 Подготовьте поддерживаемый AOSP checkout и хост по [Build Android](https://source.android.com/docs/setup/build/building) и [Cuttlefish](https://source.android.com/docs/devices/cuttlefish/get-started). Ниже — проверяемый учебный пример конфигурации, не отчёт о реально выполненном build.
+
+Из отдельного нового терминала, в выбранном каталоге для проектов (не внутри A51 checkout), после проверки места, памяти и требований Cuttlefish подготовьте независимое дерево. Это дорогая синхронизация, поэтому не запускайте её только ради синтетических упражнений I.3/J:
+
+```bash
+mkdir cf-course-r7 && cd cf-course-r7 &&
+repo init -u https://android.googlesource.com/platform/manifest -b android-15.0.0_r7 &&
+test "$(git -C .repo/manifests rev-parse HEAD)" = 259a92e8e18e49aed093d1e92ef9847c40e49d13 &&
+repo sync -c -j4 &&
+test "$(git -C .repo/manifests rev-parse HEAD)" = 259a92e8e18e49aed093d1e92ef9847c40e49d13
+```
+
+Проверяется commit публичного тега r7, не объект annotated tag (J.2). Если команды не завершились успешно, не создавайте файлы примера. После завершения учебной работы вернитесь к A51 только через отдельный его workspace.
 
 **1. Создать собственное приложение** в `packages/apps/ExamplePortSmoke/` (все файлы примера принадлежат автору учебного продукта).
 Файл `Android.bp`:
