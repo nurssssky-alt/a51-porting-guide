@@ -58,6 +58,18 @@ class TestCourseTools(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("duplicate JSON key", result.stderr)
 
+    def test_compare_case_and_contradiction(self):
+        observed = row("ordinary.a", b"ab")
+        uppercase = dict(observed, sha256=observed["sha256"].upper())
+        inconsistent = dict(observed, logical_bytes=3)
+        x = write_json(self.root / "X.json", [observed])
+        y = write_json(self.root / "Y.json", [uppercase])
+        z = write_json(self.root / "Z.json", [inconsistent])
+        result = run_cli("compare_receipts.py", x, y, z)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        actual = {e["pair"]: e["status"] for e in map(json.loads, result.stdout.splitlines())}
+        self.assertEqual(actual, {"X/Y": "SAME_BYTES", "X/Z": "UNKNOWN", "Y/Z": "UNKNOWN"})
+
     def test_gate_selftest(self):
         result = run_cli("gate.py", "--selftest")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -97,6 +109,44 @@ class TestCourseTools(unittest.TestCase):
         result = run_cli("gate.py", p, m, a)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("size/SHA mismatch", result.stderr)
+
+    def refresh_subject(self, p, m, data):
+        # Synthetic receipts only: bind the fixture to its exact test inputs.
+        write_json(m, data)
+        rec = run_cli("gate.py", "--subject", p, m)
+        self.assertEqual(rec.returncode, 0, rec.stderr)
+        token = rec.stdout.strip()
+        for result in data["results"]:
+            result["subject"] = token
+        write_json(m, data)
+
+    def test_gate_accepts_uppercase_sha256(self):
+        p, m, a, data = self.fixture()
+        data["artifacts"][0]["sha256"] = data["artifacts"][0]["sha256"].upper()
+        self.refresh_subject(p, m, data)
+        result = run_cli("gate.py", p, m, a)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["allocated_by_group"], {"lab": 12})
+
+    def test_gate_rejects_checks_object(self):
+        p, m, a, data = self.fixture()
+        policy = json.loads(p.read_text())
+        policy["checks"] = dict.fromkeys(CHECKS, True)
+        write_json(p, policy)
+        self.refresh_subject(p, m, data)
+        result = run_cli("gate.py", p, m, a)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checks must be a list", result.stderr)
+
+    def test_gate_rejects_roles_list_with_diagnostic(self):
+        p, m, a, _ = self.fixture()
+        policy = json.loads(p.read_text())
+        policy["roles"] = ["system", "vendor", "ota"]
+        write_json(p, policy)
+        result = run_cli("gate.py", p, m, a)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("roles must be a nonempty object", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_gate_rejects_missing_result(self):
         p, m, a, data = self.fixture()

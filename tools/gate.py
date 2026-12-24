@@ -14,6 +14,7 @@ def unique_pairs(pairs):
 def need(ok, message):
     if not ok: raise ValueError(message)
 def nat(x): return type(x) is int and x >= 0
+def named(x): return isinstance(x, str) and bool(x.strip())
 def measure(stream):
     h = hashlib.sha256(); size = 0
     for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -37,16 +38,31 @@ def subject(policy, artifacts):
     payload = {"policy": policy, "artifacts": sorted(artifacts, key=lambda a: a["role"])}
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 def gate(p, m, read):
-    roles, groups, checks = p["roles"], p["groups"], set(p["checks"])
-    need(roles and groups and MANDATORY <= checks and any(g is not None for g in roles.values()), "incomplete policy")
-    need(len(checks) == len(p["checks"]), "duplicate policy check")
+    need(isinstance(p, dict), "policy must be an object")
+    roles, groups, check_ids = p["roles"], p["groups"], p["checks"]
+    need(isinstance(roles, dict) and roles and all(named(r) for r in roles),
+         "roles must be a nonempty object of named roles")
+    need(isinstance(groups, dict) and groups and
+         all(named(g) and isinstance(v, dict) for g, v in groups.items()),
+         "groups must be a nonempty object of named budgets")
+    need(isinstance(check_ids, list) and all(named(k) for k in check_ids),
+         "checks must be a list of named IDs")
+    checks = set(check_ids)
+    need(MANDATORY <= checks and any(g is not None for g in roles.values()), "incomplete policy")
+    need(len(checks) == len(check_ids), "duplicate policy check")
+    need(all(g is None or (named(g) and g in groups) for g in roles.values()), "unknown role group")
+    need(isinstance(m, dict) and isinstance(m.get("artifacts"), list)
+         and isinstance(m.get("results"), list), "manifest artifacts/results must be arrays")
     used = dict.fromkeys(groups, 0); seen = set(); files = set()
     for a in m["artifacts"]:
+        need(isinstance(a, dict) and named(a.get("role")) and named(a.get("path")), "invalid artifact entry")
         r, g = a["role"], roles.get(a["role"])
         need(r in roles and r not in seen, "unknown or duplicate role")
         seen.add(r); n, sha, key = read(a["path"])
         need(key not in files, "duplicate artifact inode"); files.add(key)
-        need(nat(a["bytes"]) and (n, sha) == (a["bytes"], a["sha256"]), "size/SHA mismatch")
+        digest = a["sha256"]
+        need(nat(a["bytes"]) and isinstance(digest, str)
+             and (n, sha) == (a["bytes"], digest.lower()), "size/SHA mismatch")
         b = a["allocated"]; need(nat(b), "invalid allocation")
         if g is None: need(b == 0, "archive not a partition")
         else:
@@ -59,6 +75,7 @@ def gate(p, m, read):
         need(used[g] <= limit - reserve, "budget overflow: " + g)
     token = subject(p, m["artifacts"]); done = set()
     for t in m["results"]:
+        need(isinstance(t, dict) and named(t.get("id")), "invalid result entry")
         k = t["id"]; need(k in checks and k not in done, "unexpected/duplicate result")
         need(t["status"] == "PASS", "required result not PASS: " + k)
         need(t["subject"] == token and isinstance(t["evidence"], str) and t["evidence"].strip(), "unbound evidence")
